@@ -64,6 +64,8 @@ const repeaterFields = {
   antenna_gain_dbd: z.number().min(-20).max(40).nullable().default(null),
   overlay_notes: z.string().trim().max(500).nullable().default(null),
   active: z.boolean().default(true),
+  // Picker order, lowest first. Left out on an update, the current value is kept.
+  sort_order: z.number().int().min(0).max(1000).nullable().default(null),
 };
 
 export const RepeaterCreate = z.object({

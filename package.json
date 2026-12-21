@@ -13,7 +13,7 @@
     "typecheck": "tsc -p tsconfig.worker.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "vitest run",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
-    "db:seed:local": "wrangler d1 execute DB --local --file seeds/w4trc-vhf.sql",
+    "db:seed:local": "wrangler d1 execute DB --local --file seeds/w4trc-vhf.sql && wrangler d1 execute DB --local --file seeds/w4trc-uhf.sql",
     "overlay:sample": "node scripts/make-sample-overlay.mjs && node scripts/process-overlay.mjs --input scripts/out/sample-radio-mobile.png --bounds-file scripts/out/sample-radio-mobile.bounds.json --out scripts/out/sample",
     "overlay:process": "node scripts/process-overlay.mjs",
     "overlay:publish": "node scripts/publish-overlay.mjs",

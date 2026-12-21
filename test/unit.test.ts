@@ -115,7 +115,7 @@ describe("public repeater shape", () => {
     id: "w4trc-vhf", name: "Bays Mountain VHF", callsign: "W4TRC", service: "amateur",
     output_freq_mhz: 146.97, input_freq_mhz: 146.37, tone: "PL 123.0 Hz", mode: "FM",
     lat: SITE.lat, lon: SITE.lon, antenna_height_ft: 50, tx_power_w: 50, antenna_gain_dbd: null,
-    overlay_key: null, overlay_bounds: null, overlay_updated_at: null, overlay_notes: null, active: 1,
+    overlay_key: null, overlay_bounds: null, overlay_updated_at: null, overlay_notes: null, sort_order: 1, active: 1,
   };
   it("has no overlay until one is published", () => {
     expect(publicRepeater(row).overlay).toBeNull();
