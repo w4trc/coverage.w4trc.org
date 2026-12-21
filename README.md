@@ -22,7 +22,7 @@ Needs Node 22 or newer.
 ```sh
 npm install
 cp .dev.vars.example .dev.vars     # test Turnstile keys and a dev admin login
-npm run setup:local                # migrations, the W4TRC repeater, a SAMPLE overlay
+npm run setup:local                # migrations, the three W4TRC repeaters, a SAMPLE VHF overlay
 npm run dev                        # http://localhost:8787  and  http://localhost:8787/admin/
 ```
 
@@ -80,7 +80,8 @@ One-time setup, in order:
    application's audience tag) in `wrangler.jsonc`. The Worker verifies the Access token
    itself, so the admin pages return 403 until both values are set.
 7. `npx wrangler d1 migrations apply DB --remote`
-8. `npx wrangler d1 execute DB --remote --file seeds/w4trc-vhf.sql`
+8. `npx wrangler d1 execute DB --remote --file seeds/w4trc-vhf.sql`, then the same with
+   `seeds/w4trc-uhf.sql` for the two UHF repeaters
 9. `npm run deploy`
 10. Publish the real overlay (above), then copy `astro/coverage.astro` into the website repo.
 
@@ -107,8 +108,10 @@ It needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_I
 ## Adding another repeater
 
 Data entry only. `POST /api/admin/repeaters` with the repeater's details (see `RepeaterCreate`
-in `src/worker/lib/schemas.ts`), or copy `seeds/w4trc-vhf.sql`, then publish an overlay for it.
-The map shows a repeater picker as soon as two are active.
+in `src/worker/lib/schemas.ts`), or copy `seeds/w4trc-uhf.sql`, then publish an overlay for it.
+The map shows a repeater picker as soon as two are active. `sort_order` sets the order in the
+picker (lowest first), and the first one is shown when the page opens: the VHF machine is 1, UHF #1
+is 2 and UHF #2 is 3. A link can open a given repeater with `?repeater=w4trc-uhf1`.
 
 ## Privacy
 

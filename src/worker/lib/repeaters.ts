@@ -16,6 +16,7 @@ export type RepeaterRow = {
   overlay_bounds: string | null;
   overlay_updated_at: string | null;
   overlay_notes: string | null;
+  sort_order: number;
   active: number;
 };
 

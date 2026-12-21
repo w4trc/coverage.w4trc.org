@@ -28,7 +28,7 @@ publicApi.get("/config", (c) => {
 });
 
 publicApi.get("/repeaters", async (c) => {
-  const { results } = await c.env.DB.prepare("SELECT * FROM repeaters WHERE active = 1 ORDER BY name").all<RepeaterRow>();
+  const { results } = await c.env.DB.prepare("SELECT * FROM repeaters WHERE active = 1 ORDER BY sort_order, name").all<RepeaterRow>();
   c.header("Cache-Control", SHORT_CACHE);
   return c.json({ repeaters: results.map(publicRepeater) });
 });

@@ -189,7 +189,7 @@ adminApi.get("/log", async (c) => {
 // ---- Repeaters ----
 
 adminApi.get("/repeaters", async (c) => {
-  const { results } = await c.env.DB.prepare("SELECT * FROM repeaters ORDER BY name").all<RepeaterRow>();
+  const { results } = await c.env.DB.prepare("SELECT * FROM repeaters ORDER BY sort_order, name").all<RepeaterRow>();
   return c.json({ repeaters: results.map(publicRepeater) });
 });
 
@@ -202,8 +202,8 @@ adminApi.post("/repeaters", async (c) => {
   await c.env.DB.batch([
     c.env.DB.prepare(
       `INSERT INTO repeaters (id, name, callsign, service, output_freq_mhz, input_freq_mhz, tone, mode, lat, lon,
-                              antenna_height_ft, tx_power_w, antenna_gain_dbd, overlay_notes, active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                              antenna_height_ft, tx_power_w, antenna_gain_dbd, overlay_notes, sort_order, active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       r.id,
       r.name,
@@ -219,6 +219,7 @@ adminApi.post("/repeaters", async (c) => {
       r.tx_power_w,
       r.antenna_gain_dbd,
       r.overlay_notes,
+      r.sort_order ?? 100,
       r.active ? 1 : 0,
     ),
     logStmt(c, "repeater.create", { repeater_id: r.id, detail: r }),
@@ -237,7 +238,7 @@ adminApi.put("/repeaters/:id", async (c) => {
     c.env.DB.prepare(
       `UPDATE repeaters SET name = ?, callsign = ?, service = ?, output_freq_mhz = ?, input_freq_mhz = ?, tone = ?,
               mode = ?, lat = ?, lon = ?, antenna_height_ft = ?, tx_power_w = ?, antenna_gain_dbd = ?,
-              overlay_notes = ?, active = ?
+              overlay_notes = ?, sort_order = COALESCE(?, sort_order), active = ?
         WHERE id = ?`,
     ).bind(
       r.name,
@@ -253,6 +254,7 @@ adminApi.put("/repeaters/:id", async (c) => {
       r.tx_power_w,
       r.antenna_gain_dbd,
       r.overlay_notes,
+      r.sort_order,
       r.active ? 1 : 0,
       id,
     ),
