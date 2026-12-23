@@ -2,7 +2,7 @@
 
 A public map of where the club repeater can be reached: a predicted layer (Radio Mobile) and a
 measured layer (signal reports from users, grouped into hexagons). It runs as one Cloudflare
-Worker and is embedded in the club's Astro site with an iframe. The full specification is in
+Worker at coverage.w4trc.org, and the club website links to it. The full specification is in
 [specs.md](specs.md).
 
 | Piece | Where |
@@ -13,7 +13,7 @@ Worker and is embedded in the club's Astro site with an iframe. The full specifi
 | Rules shared by server and browser (bands, zoom to hexagon size) | `src/shared/constants.ts` |
 | Database schema | `migrations/` |
 | Overlay tools | `scripts/` |
-| Page to copy into the Astro site | `astro/coverage.astro` |
+| Optional page that embeds the map in the Astro site (not in use) | `astro/coverage.astro` |
 
 ## Run it locally
 
@@ -71,8 +71,8 @@ One-time setup, in order:
 3. `npx wrangler r2 bucket create coverage-assets`
 4. Turnstile: create a widget for `coverage.w4trc.org`, put its site key in `wrangler.jsonc`
    (`TURNSTILE_SITE_KEY`), then `npx wrangler secret put TURNSTILE_SECRET_KEY`.
-   **The config ships with Cloudflare's always-pass test key. Reports are not protected until
-   both keys are replaced.**
+   Production already has its real site key. The staging config still has Cloudflare's always-pass
+   test key.
 5. `npx wrangler secret put IP_HASH_SECRET` (any long random string).
 6. Cloudflare Access: create a self-hosted application covering `coverage.w4trc.org/admin*`
    and `coverage.w4trc.org/api/admin*`, allow the officers' emails, then set
@@ -83,7 +83,7 @@ One-time setup, in order:
 8. `npx wrangler d1 execute DB --remote --file seeds/w4trc-vhf.sql`, then the same with
    `seeds/w4trc-uhf.sql` for the two UHF repeaters
 9. `npm run deploy`
-10. Publish the real overlay (above), then copy `astro/coverage.astro` into the website repo.
+10. Publish the real overlay (above).
 
 Optional secrets: `SENTRY_DSN` (error tracking; completely off when unset) and
 `NOTIFY_WEBHOOK_URL` (a Discord-style webhook pinged when a report is waiting).
@@ -91,8 +91,10 @@ Optional secrets: `SENTRY_DSN` (error tracking; completely off when unset) and
 Staging: the same steps with `--env staging` (`coverage-staging` database,
 `coverage-assets-staging` bucket, `staging.coverage.w4trc.org`).
 
-CI: `.github/workflows/deploy.yml` typechecks, tests and builds every push, and deploys `main`.
-It needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+CI: `.github/workflows/deploy.yml` typechecks, tests and builds pull requests and pushes to
+`main`. Its deploy job **does not work yet**: it needs the repository secrets `CLOUDFLARE_API_TOKEN`
+and `CLOUDFLARE_ACCOUNT_ID`, which aren't set, so every run on `main` fails. Until they are added,
+deploy by hand after merging: `npx wrangler d1 migrations apply DB --remote`, then `npm run deploy`.
 
 ## Operations
 
