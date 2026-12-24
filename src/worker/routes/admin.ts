@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { requireAdmin } from "../lib/access";
 import { purgeHexCache } from "../lib/hexes";
 import { OVERLAY_PREFIX, publicRepeater, type RepeaterRow } from "../lib/repeaters";
+import { bulkModerate } from "../lib/reports";
 import { BulkAction, OverlayBounds, RepeaterCreate, RepeaterUpdate, ReportPatch, zodMessage } from "../lib/schemas";
 import { log, ULID_RE, type AppEnv, type Ctx } from "../lib/util";
 
@@ -147,37 +148,9 @@ adminApi.post("/reports/bulk", async (c) => {
   if (!parsed.success) return c.json({ error: zodMessage(parsed.error) }, 400);
   const { ids, action } = parsed.data;
 
-  const marks = ids.map(() => "?").join(",");
-  const { results: rows } = await c.env.DB.prepare(
-    `SELECT id, repeater_id, status, comment FROM reports WHERE id IN (${marks})`,
-  )
-    .bind(...ids)
-    .all<ReportRow>();
-  if (rows.length === 0) return c.json({ ok: true, changed: 0 });
-
-  const now = new Date().toISOString();
-  const email = c.get("adminEmail");
-  const stmts: D1PreparedStatement[] = [];
-  for (const r of rows) {
-    if (action === "delete") {
-      stmts.push(c.env.DB.prepare("DELETE FROM reports WHERE id = ?").bind(r.id));
-    } else {
-      const status = action === "approve" ? "approved" : "rejected";
-      if (r.status === status) continue;
-      stmts.push(
-        c.env.DB.prepare("UPDATE reports SET status = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ?").bind(
-          status,
-          now,
-          email,
-          r.id,
-        ),
-      );
-    }
-    stmts.push(logStmt(c, action, { report_id: r.id, repeater_id: r.repeater_id, detail: { from: r.status, bulk: true } }));
-  }
-  if (stmts.length) await c.env.DB.batch(stmts);
-  await purgeHexCache(rows.map((r) => r.repeater_id));
-  return c.json({ ok: true, changed: stmts.length / 2 });
+  const changed = await bulkModerate(c.env.DB, ids, action, c.get("adminEmail"), new Date().toISOString());
+  if (changed.length) await purgeHexCache(changed);
+  return c.json({ ok: true, changed: changed.length });
 });
 
 adminApi.get("/log", async (c) => {

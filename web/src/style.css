@@ -169,6 +169,10 @@ a {
   border-radius: var(--radius);
 }
 
+.switch-error {
+  margin: -0.25rem 0 1rem;
+}
+
 /* Map + panel */
 .layout {
   display: grid;
@@ -491,6 +495,7 @@ legend {
   gap: 0.3rem;
 }
 textarea,
+.field select,
 .field input[type="text"] {
   font: inherit;
   width: 100%;
