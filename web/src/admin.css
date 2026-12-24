@@ -89,6 +89,9 @@
   color: var(--text-strong);
   font-weight: 600;
 }
+.report-repeater {
+  color: var(--text-strong);
+}
 .report-comment {
   overflow-wrap: anywhere;
   padding-left: 0.6rem;
