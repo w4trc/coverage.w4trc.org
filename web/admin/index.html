@@ -10,7 +10,7 @@
     <script type="module" src="/src/admin.ts"></script>
   </head>
   <body class="admin">
-    <div class="app">
+    <main class="app">
       <header class="page-head admin-head">
         <div>
           <h1>Coverage reports</h1>
@@ -19,7 +19,7 @@
         <a class="btn btn-outline btn-sm" href="/">View map</a>
       </header>
 
-      <div class="tabs" role="tablist" id="tabs"></div>
+      <div class="tabs" role="group" aria-label="Reports to show" id="tabs"></div>
 
       <div class="layout">
         <div class="map-wrap"><div id="map" role="application" aria-label="Report locations"></div></div>
@@ -34,7 +34,9 @@
             </div>
           </div>
           <p class="error" id="admin-error" role="alert" hidden></p>
-          <div id="list" class="report-list" aria-live="polite"></div>
+          <div id="list" class="report-list"></div>
+          <p class="visually-hidden" id="admin-status" role="status"></p>
+          <button class="btn btn-outline btn-block" id="load-older" type="button" hidden>Show older reports</button>
         </section>
       </div>
 
@@ -63,6 +65,6 @@
         <summary><h2>Recent admin activity</h2></summary>
         <div class="log" id="log"></div>
       </details>
-    </div>
+    </main>
   </body>
 </html>

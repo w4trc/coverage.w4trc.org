@@ -14,3 +14,6 @@ NOTIFY_WEBHOOK_URL=
 # secrets on a deployed Worker.
 ENVIRONMENT=development
 DEV_ADMIN_EMAIL=dev@localhost
+# Blank these so the live Cloudflare Access settings in wrangler.jsonc don't apply locally.
+ACCESS_TEAM_DOMAIN=
+ACCESS_AUD=

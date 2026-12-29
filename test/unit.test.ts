@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { bandForAverage, h3ResForZoom } from "../src/shared/constants";
 import { cellsFor, resolutionOf } from "../src/worker/lib/hexes";
 import { publicRepeater, type RepeaterRow } from "../src/worker/lib/repeaters";
-import { BulkAction, ReportInput, ReportPatch } from "../src/worker/lib/schemas";
-import { distanceMiles, hashIp, parseBbox, round4, ulid, ULID_RE } from "../src/worker/lib/util";
+import { BulkAction, ReportInput, ReportPatch, zodMessage } from "../src/worker/lib/schemas";
+import { distanceMiles, hashIp, networkOf, parseBbox, round4, ulid, ULID_RE } from "../src/worker/lib/util";
 
 const SITE = { lat: 36.52673, lon: -82.58804 };
 
@@ -55,6 +55,18 @@ describe("util", () => {
   });
 });
 
+describe("networkOf", () => {
+  it("keeps IPv4 as is and cuts IPv6 to its /64", () => {
+    expect(networkOf("203.0.113.7")).toBe("203.0.113.7");
+    expect(networkOf("::ffff:203.0.113.7")).toBe("203.0.113.7");
+    expect(networkOf("2001:db8:1:2:3:4:5:6")).toBe("2001:db8:1:2::/64");
+    expect(networkOf("2001:DB8:1:2::9")).toBe("2001:db8:1:2::/64");
+    expect(networkOf("2001:0db8:0001:0002::9")).toBe("2001:db8:1:2::/64");
+    expect(networkOf("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(networkOf("2001:db8:1:3::9")).not.toBe(networkOf("2001:db8:1:2::9"));
+  });
+});
+
 describe("hexes", () => {
   it("computes nested cells at the three resolutions", () => {
     const c = cellsFor(SITE.lat, SITE.lon);
@@ -90,6 +102,10 @@ describe("report validation", () => {
     expect(ReportInput.parse({ ...good, callsign: " w4abc " }).callsign).toBe("W4ABC");
     expect(ReportInput.parse({ ...good, callsign: "kj4xyz/m" }).callsign).toBe("KJ4XYZ/M");
     expect(ReportInput.safeParse({ ...good, callsign: "not a call" }).success).toBe(false);
+  });
+  it("words a bad callsign without the field name", () => {
+    const r = ReportInput.safeParse({ ...good, callsign: "not a call" });
+    expect(r.error && zodMessage(r.error)).toBe("Callsign doesn't look right");
   });
   it("rejects bad values", () => {
     expect(ReportInput.safeParse({ ...good, quality: 4 }).success).toBe(false);

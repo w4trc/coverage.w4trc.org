@@ -36,7 +36,12 @@ app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
 
 // Prediction overlays from R2. Only keys under overlays/ are reachable; backups are not.
 app.get(`/${OVERLAY_PREFIX}*`, async (c) => {
-  const key = decodeURIComponent(c.req.path.slice(1));
+  let key: string;
+  try {
+    key = decodeURIComponent(c.req.path.slice(1));
+  } catch {
+    return c.notFound(); // malformed %-escapes
+  }
   if (key.includes("..")) return c.notFound();
   const obj = await c.env.BUCKET.get(key);
   if (!obj) return c.notFound();

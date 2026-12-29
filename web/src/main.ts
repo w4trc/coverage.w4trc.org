@@ -17,7 +17,7 @@ import {
   type QualityKey,
 } from "../../src/shared/constants";
 import { api, type AppConfig, type CellDetail, type Hex, type PublicReport, type Repeater } from "./api";
-import { $, formatDate, h } from "./dom";
+import { $, formatDate, h, isNarrow } from "./dom";
 import { initReportFlow } from "./report";
 
 const params = new URLSearchParams(location.search);
@@ -87,7 +87,10 @@ async function start() {
   const toggleHexes = $<HTMLInputElement>("toggle-hexes");
   const opacity = $<HTMLInputElement>("overlay-opacity");
 
-  const report = initReportFlow({ map, config, repeater: () => current, ready: () => !switching, show });
+  const showMap = () => {
+    if (isNarrow() || $("map").getBoundingClientRect().top < 0) $("map").scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const report = initReportFlow({ map, config, repeater: () => current, ready: () => !switching, show, showMap });
 
   // ---------- Repeater ----------
   function fact(dl: HTMLElement, label: string, value: string | null) {
@@ -109,6 +112,10 @@ async function start() {
       const data = await loadRepeater(id);
       if (mine !== switchRequest) return;
       showRepeater(data);
+      // Keep the address in step, so a copied link opens the same repeater.
+      const url = new URL(location.href);
+      url.searchParams.set("repeater", id);
+      history.replaceState(null, "", url);
       void drawHexes();
       void drawDots();
     } catch (err) {
@@ -133,6 +140,9 @@ async function start() {
   function showRepeater({ repeater, approved_reports }: RepeaterDetail) {
     current = repeater;
     hexCache.clear();
+    hexLayer.clearLayers();
+    drawnHexes = [];
+    renderAreas();
     $("report-freq").textContent = `${repeater.callsign} ${repeater.output_freq_mhz.toFixed(3)}`;
 
     $("stat-freq").textContent = `${repeater.output_freq_mhz.toFixed(3)} MHz`;
@@ -272,21 +282,37 @@ async function start() {
   // ---------- Hexagons ----------
   const hexCache = new Map<string, { at: number; hexes: Hex[] }>();
   let hexRequest = 0;
+  let drawnHexes: Hex[] = [];
+  const hexError = $("hex-error");
 
   async function drawHexes() {
     const mine = ++hexRequest;
-    hexLayer.clearLayers();
-    if (!current || !toggleHexes.checked) return;
+    hexError.hidden = true;
+    if (!current || !toggleHexes.checked) {
+      hexLayer.clearLayers();
+      return;
+    }
     const res = h3ResForZoom(map.getZoom());
     const key = `${current.id}/${res}`;
     let entry = hexCache.get(key);
     if (!entry || Date.now() - entry.at > 60_000) {
-      const data = await api<{ hexes: Hex[] }>(`/api/repeaters/${encodeURIComponent(current.id)}/hexes?res=${res}`);
+      // The hexagons on the map stay until the new ones are here.
+      let data: { hexes: Hex[] };
+      try {
+        data = await api(`/api/repeaters/${encodeURIComponent(current.id)}/hexes?res=${res}`);
+      } catch (err) {
+        if (mine !== hexRequest) return;
+        hexError.textContent = `The report hexagons could not be updated. ${err instanceof Error ? err.message : ""}`.trim();
+        hexError.hidden = false;
+        return;
+      }
       entry = { at: Date.now(), hexes: data.hexes };
       hexCache.set(key, entry);
     }
     if (mine !== hexRequest) return; // a newer zoom level or repeater won the race
     hexLayer.clearLayers();
+    drawnHexes = entry.hexes;
+    renderAreas();
 
     // Size the letters to the hexagons, which are only a few pixels wide when zoomed out.
     const sample = entry.hexes[0];
@@ -313,6 +339,8 @@ async function start() {
       poly.on("click", (e) => (report.isActive() ? map.fire("click", e) : void openCell(hex)));
       poly.bindTooltip(`${info.label}: ${hex.count} report${hex.count === 1 ? "" : "s"}`, { sticky: true });
       hexLayer.addLayer(poly);
+      // Not a tab stop: there can be a hundred of them. The list of areas in the panel does this job.
+      poly.getElement()?.setAttribute("tabindex", "-1");
       // The letter makes each band readable without relying on colour.
       hexLayer.addLayer(
         L.marker(hex.center, {
@@ -333,6 +361,31 @@ async function start() {
     void drawDots();
   });
 
+  /** The same areas as the hexagons, as a list of buttons for keyboard and screen reader use. */
+  const areaDetails = $<HTMLDetailsElement>("area-details");
+  function renderAreas() {
+    areaDetails.hidden = drawnHexes.length === 0;
+    if (!areaDetails.open || !current) return;
+    const site = L.latLng(current.lat, current.lon);
+    const rows = drawnHexes
+      .map((hex) => ({ hex, miles: site.distanceTo(hex.center) / 1609.344 }))
+      .sort((a, b) => a.miles - b.miles);
+    $("area-list").replaceChildren(
+      ...rows.map(({ hex, miles }) => {
+        const where = `${miles.toFixed(1)} miles ${compass(site, hex.center)} of the repeater`;
+        const b = h("button", { class: "btn-link", type: "button" }, `${where}: ${bandInfo(hex.band).label}, ${hex.count} report${hex.count === 1 ? "" : "s"}`);
+        b.addEventListener("click", () => void openCell(hex));
+        return h("li", {}, b);
+      }),
+    );
+  }
+  function compass(from: L.LatLng, [lat, lon]: [number, number]): string {
+    const east = (lon - from.lng) * Math.cos((from.lat * Math.PI) / 180);
+    const turn = Math.round(Math.atan2(east, lat - from.lat) / (Math.PI / 4));
+    return ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"][(turn + 8) % 8]!;
+  }
+  areaDetails.addEventListener("toggle", renderAreas);
+
   function bars(title: string, counts: [string, number][], total: number) {
     const box = h("div", {}, h("p", { class: "sub" }, title));
     const rows = h("div", { class: "bars" });
@@ -346,14 +399,21 @@ async function start() {
     return box;
   }
 
+  let cellRequest = 0;
+  let cellOpener: HTMLElement | null = null;
   async function openCell(hex: Hex) {
     if (!current || report.isActive()) return;
+    const mine = ++cellRequest;
+    const from = document.activeElement;
+    if ($("view-cell").hidden) cellOpener = from instanceof HTMLElement && $("area-list").contains(from) ? from : null;
     const body = $("cell-body");
     body.replaceChildren(h("p", { class: "muted" }, "Loading…"));
     show("cell");
-    if (window.matchMedia("(max-width: 900px)").matches) $("view-cell").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    $("cell-title").focus({ preventScroll: true });
+    if (isNarrow()) $("view-cell").scrollIntoView({ behavior: "smooth", block: "nearest" });
     try {
       const d = await api<CellDetail>(`/api/repeaters/${encodeURIComponent(current.id)}/hexes/${hex.h3}`);
+      if (mine !== cellRequest) return; // another hexagon was opened meanwhile
       const info = bandInfo(bandForAverage(d.avg));
       const label = (map: Record<string, string>) => (k: string) => map[k] ?? k;
       const entries = (rec: Record<string, number>, name: (k: string) => string) =>
@@ -389,10 +449,15 @@ async function start() {
         body.append(h("div", {}, h("p", { class: "sub" }, "Comments"), ul));
       }
     } catch (err) {
+      if (mine !== cellRequest) return;
       body.replaceChildren(h("p", { class: "error" }, err instanceof Error ? err.message : "Could not load this area."));
     }
   }
-  $("cell-close").addEventListener("click", () => show("main"));
+  $("cell-close").addEventListener("click", () => {
+    show("main");
+    if (cellOpener?.isConnected) cellOpener.focus();
+    else $("map").focus({ preventScroll: true });
+  });
 
   // ---------- Individual reports at high zoom ----------
   let dotRequest = 0;

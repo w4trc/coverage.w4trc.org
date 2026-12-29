@@ -39,6 +39,7 @@ let shown: Status = "pending"; // the tab whose reports are on the page
 let reports: AdminReport[] = [];
 let totals: Record<Status, number> = { pending: 0, approved: 0, rejected: 0 };
 const selected = new Set<string>();
+const drafts = new Map<string, string>(); // comments being edited, by report id
 const markers = new Map<string, L.Marker>();
 
 const errorBox = $("admin-error");
@@ -74,17 +75,21 @@ async function start() {
 
   // ---- Tabs ----
   const tabs = $("tabs");
+  const STATUSES: Status[] = ["pending", "approved", "rejected"];
+  const tabButtons = STATUSES.map((s) => {
+    const b = h("button", { class: "tab", type: "button" });
+    b.addEventListener("click", () => {
+      status = s;
+      void load({ fit: true }).catch(showError);
+    });
+    return b;
+  });
+  tabs.append(...tabButtons);
   function renderTabs() {
-    tabs.replaceChildren(
-      ...(["pending", "approved", "rejected"] as Status[]).map((s) => {
-        const b = h("button", { class: "tab", type: "button", role: "tab", "aria-selected": String(s === shown) }, `${s[0]!.toUpperCase()}${s.slice(1)} (${totals[s]})`);
-        b.addEventListener("click", () => {
-          status = s;
-          void load().catch(showError);
-        });
-        return b;
-      }),
-    );
+    STATUSES.forEach((s, i) => {
+      tabButtons[i]!.textContent = `${s[0]!.toUpperCase()}${s.slice(1)} (${totals[s]})`;
+      tabButtons[i]!.setAttribute("aria-pressed", String(s === shown));
+    });
   }
 
   // ---- Bulk bar ----
@@ -111,6 +116,10 @@ async function start() {
     renderList();
   });
 
+  const BULK_MAX = 200; // the most the server takes in one request
+  const DONE = { approve: "Approved", reject: "Rejected", delete: "Deleted" };
+  const announce = (message: string) => ($("admin-status").textContent = message);
+
   async function bulk(action: "approve" | "reject" | "delete") {
     if (!selected.size) return;
     // Deleting is permanent, so the button asks for a second click instead of a browser dialog.
@@ -120,9 +129,14 @@ async function start() {
       return;
     }
     try {
-      await sendJson("POST", "/api/admin/reports/bulk", { ids: [...selected], action });
+      const ids = [...selected];
+      const n = ids.length;
+      while (ids.length) await sendJson("POST", "/api/admin/reports/bulk", { ids: ids.splice(0, BULK_MAX), action });
       await load();
+      announce(`${DONE[action]} ${n} report${n === 1 ? "" : "s"}. ${totals.pending} pending.`);
+      selectAll.focus();
     } catch (err) {
+      await load().catch(() => undefined); // an earlier batch may have gone through
       showError(err);
     }
   }
@@ -135,8 +149,13 @@ async function start() {
 
   async function act(fn: () => Promise<unknown>) {
     try {
+      const cards = [...list.children];
+      const at = cards.findIndex((c) => c.contains(document.activeElement));
       await fn();
       await load();
+      announce(`Done. ${totals.pending} pending.`);
+      // The list was rebuilt, so put the keyboard back where it was.
+      if (at >= 0) ((list.children[Math.min(at, reports.length - 1)]?.querySelector("input") as HTMLElement | null) ?? tabButtons[0])?.focus();
     } catch (err) {
       showError(err);
     }
@@ -163,17 +182,29 @@ async function start() {
     const commentView = h("div", {});
     function renderComment() {
       const edit = h("button", { class: "btn-link small", type: "button" }, r.comment ? "Edit comment" : "Add comment");
-      edit.addEventListener("click", () => {
+      const openEditor = () => {
         const ta = h("textarea", { rows: 2, maxlength: COMMENT_MAX, "aria-label": "Comment" });
-        ta.value = r.comment ?? "";
+        ta.value = drafts.get(r.id) ?? r.comment ?? "";
+        ta.addEventListener("input", () => drafts.set(r.id, ta.value));
         const save = h("button", { class: "btn btn-primary btn-sm", type: "button" }, "Save");
         const cancel = h("button", { class: "btn btn-outline btn-sm", type: "button" }, "Cancel");
-        save.addEventListener("click", () => void act(() => sendJson("PATCH", `/api/admin/reports/${r.id}`, { comment: ta.value.trim() || null })));
-        cancel.addEventListener("click", renderComment);
+        save.addEventListener("click", () =>
+          void act(async () => {
+            await sendJson("PATCH", `/api/admin/reports/${r.id}`, { comment: ta.value.trim() || null });
+            drafts.delete(r.id);
+          }),
+        );
+        cancel.addEventListener("click", () => {
+          drafts.delete(r.id);
+          renderComment();
+          commentView.querySelector("button")?.focus();
+        });
         commentView.replaceChildren(ta, h("div", { class: "row" }, save, cancel));
-        ta.focus();
-      });
-      commentView.replaceChildren(r.comment ? h("p", { class: "report-comment" }, r.comment) : "", edit);
+        return ta;
+      };
+      edit.addEventListener("click", () => openEditor().focus());
+      if (drafts.has(r.id)) openEditor();
+      else commentView.replaceChildren(r.comment ? h("p", { class: "report-comment" }, r.comment) : "", edit);
     }
     renderComment();
 
@@ -259,13 +290,16 @@ async function start() {
   }
 
   let loadRequest = 0;
-  async function load() {
+  const PAGE = 200;
+  async function load({ fit = false } = {}) {
     const mine = ++loadRequest;
     const wanted = status;
+    // Reloading the same tab keeps the older reports that were already on the page.
+    const limit = wanted === shown ? Math.min(500, Math.max(PAGE, reports.length)) : PAGE;
     errorBox.hidden = true;
     let data: { reports: AdminReport[]; totals: Record<Status, number> };
     try {
-      data = await api(`/api/admin/reports?status=${wanted}`);
+      data = await api(`/api/admin/reports?status=${wanted}&limit=${limit}`);
     } catch (err) {
       if (mine !== loadRequest) return;
       status = shown; // the old list is still on the page
@@ -278,9 +312,40 @@ async function start() {
     for (const id of [...selected]) if (!reports.some((r) => r.id === id)) selected.delete(id);
     renderTabs();
     renderList();
-    renderMarkers(true);
+    renderMarkers(fit);
+    renderOlder();
     if ($<HTMLDetailsElement>("log-details").open) void loadLog();
   }
+
+  const older = $<HTMLButtonElement>("load-older");
+  function renderOlder() {
+    older.hidden = reports.length >= totals[shown];
+  }
+  older.addEventListener("click", async () => {
+    const mine = loadRequest;
+    const last = reports.at(-1);
+    if (!last) return;
+    older.disabled = true;
+    try {
+      const data = await api<{ reports: AdminReport[]; totals: Record<Status, number> }>(
+        `/api/admin/reports?status=${shown}&limit=${PAGE}&before=${last.id}`,
+      );
+      if (mine !== loadRequest) return; // the list was reloaded meanwhile
+      const first = reports.length;
+      reports = [...reports, ...data.reports];
+      totals = data.totals;
+      renderTabs();
+      renderList();
+      renderMarkers(false);
+      renderOlder();
+      announce(`${data.reports.length} older reports added.`);
+      list.children[first]?.querySelector("input")?.focus();
+    } catch (err) {
+      showError(err);
+    } finally {
+      older.disabled = false;
+    }
+  });
 
   // ---- Overlay upload ----
   const ovRepeater = $<HTMLSelectElement>("ov-repeater");
@@ -318,7 +383,7 @@ async function start() {
     if ((e.target as HTMLDetailsElement).open) void loadLog().catch(showError);
   });
 
-  await load();
+  await load({ fit: true });
 }
 
 start().catch(showError);

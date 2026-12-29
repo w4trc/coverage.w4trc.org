@@ -79,11 +79,16 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  // Cloudflare Access answers an expired officer sign-in by redirecting to its login page.
+  const admin = path.startsWith("/api/admin");
   let res: Response;
   try {
-    res = await fetch(path, init);
+    res = await fetch(path, admin ? { ...init, redirect: "manual" } : init);
   } catch {
     throw new ApiError("Could not reach the server. Check your connection and try again.", 0);
+  }
+  if (admin && (res.type === "opaqueredirect" || res.status === 401)) {
+    throw new ApiError("Your sign-in has expired. Reload the page to sign in again.", 401);
   }
   const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
   if (!res.ok) throw new ApiError(data?.error ?? `Request failed (${res.status})`, res.status);

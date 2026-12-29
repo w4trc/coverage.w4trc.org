@@ -26,6 +26,9 @@ export function $<T extends HTMLElement = HTMLElement>(id: string): T {
   return el as T;
 }
 
+/** True when the panel sits below the map (see the 900px rule in style.css). */
+export const isNarrow = () => window.matchMedia("(max-width: 900px)").matches;
+
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return "unknown";
   const d = new Date(iso);
