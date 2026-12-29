@@ -116,7 +116,7 @@ Indexes: `(repeater_id, status)`, `(repeater_id, h3_r8)`, `(repeater_id, h3_r7)`
 Audit trail of approve / reject / delete actions (who, when, report id, action).
 
 ### Privacy note
-Raw IP addresses are never stored. Coordinates are rounded before storage. Public API responses only expose aggregated hexagon data and, on tap, individual approved reports with coordinates already rounded.
+Raw IP addresses are never stored. Coordinates are rounded before storage. Public API responses only expose aggregated hexagon data and, on tap, individual approved reports with coordinates rounded further, to 3 decimals (about 360 ft).
 
 ---
 

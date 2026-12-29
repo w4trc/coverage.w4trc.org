@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { REPORTS_MIN_ZOOM } from "../../shared/constants";
 import { cachedHexes, cellsFor, inBbox, isH3Res, resolutionOf } from "../lib/hexes";
 import { getActiveRepeater, publicRepeater, type RepeaterRow } from "../lib/repeaters";
+import { publicReports } from "../lib/reports";
 import { ReportInput, zodMessage } from "../lib/schemas";
 import { verifyTurnstile } from "../lib/turnstile";
 import { distanceMiles, hashIp, intVar, log, parseBbox, round4, ulid, type AppEnv } from "../lib/util";
@@ -124,18 +125,9 @@ publicApi.get("/repeaters/:id/reports", async (c) => {
   const row = await getActiveRepeater(c.env.DB, c.req.param("id"));
   if (!row) return c.json({ error: "Repeater not found" }, 404);
 
-  const { results } = await c.env.DB.prepare(
-    `SELECT id, lat, lon, quality, radio_type, antenna_type, location_context, comment, submitted_at
-       FROM reports
-      WHERE repeater_id = ? AND status = 'approved'
-        AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?
-      ORDER BY submitted_at DESC
-      LIMIT 500`,
-  )
-    .bind(row.id, bbox.south, bbox.north, bbox.west, bbox.east)
-    .all();
+  const reports = await publicReports(c.env.DB, row.id, bbox);
   c.header("Cache-Control", SHORT_CACHE);
-  return c.json({ reports: results });
+  return c.json({ reports });
 });
 
 publicApi.post("/repeaters/:id/reports", async (c) => {

@@ -34,7 +34,8 @@ const BAND_COLOR = ["#52525b", "#dc2626", "#eab308", "#16a34a"];
 const qualityInfo = (v: number) => QUALITY.find((q) => q.value === v) ?? QUALITY[3];
 const lookup = (map: Record<string, string>, k: string) => map[k] ?? k;
 
-let status: Status = "pending";
+let status: Status = "pending"; // the tab last chosen
+let shown: Status = "pending"; // the tab whose reports are on the page
 let reports: AdminReport[] = [];
 let totals: Record<Status, number> = { pending: 0, approved: 0, rejected: 0 };
 const selected = new Set<string>();
@@ -52,6 +53,8 @@ async function start() {
     api<{ email: string }>("/api/admin/me"),
     api<{ repeaters: Repeater[] }>("/api/admin/repeaters"),
   ]);
+  const repeaterNames = new Map(reps.repeaters.map((r) => [r.id, `${r.callsign} ${r.output_freq_mhz.toFixed(3)} ${r.name}`]));
+  const repeaterName = (id: string) => repeaterNames.get(id) ?? id;
   $("who").textContent = `Signed in as ${me.email}`;
 
   const map = L.map("map", { minZoom: 5, maxZoom: 18 });
@@ -74,10 +77,10 @@ async function start() {
   function renderTabs() {
     tabs.replaceChildren(
       ...(["pending", "approved", "rejected"] as Status[]).map((s) => {
-        const b = h("button", { class: "tab", type: "button", role: "tab", "aria-selected": String(s === status) }, `${s[0]!.toUpperCase()}${s.slice(1)} (${totals[s]})`);
+        const b = h("button", { class: "tab", type: "button", role: "tab", "aria-selected": String(s === shown) }, `${s[0]!.toUpperCase()}${s.slice(1)} (${totals[s]})`);
         b.addEventListener("click", () => {
           status = s;
-          void load();
+          void load().catch(showError);
         });
         return b;
       }),
@@ -96,8 +99,8 @@ async function start() {
     $("selected-count").textContent = n ? `${n} selected` : "Select all";
     selectAll.checked = n > 0 && n === reports.length;
     selectAll.indeterminate = n > 0 && n < reports.length;
-    bulkButtons.approve.disabled = n === 0 || status === "approved";
-    bulkButtons.reject.disabled = n === 0 || status === "rejected";
+    bulkButtons.approve.disabled = n === 0 || shown === "approved";
+    bulkButtons.reject.disabled = n === 0 || shown === "rejected";
     bulkButtons.delete.disabled = n === 0;
     bulkButtons.delete.textContent = "Delete";
     bulkButtons.delete.dataset.armed = "";
@@ -211,6 +214,7 @@ async function start() {
         "div",
         { class: "report-body" },
         h("div", { class: "report-title" }, `${q.letter} · ${q.label}`, h("span", { class: "muted small" }, `  ${formatDateTime(r.submitted_at)}`)),
+        h("div", { class: "small report-repeater" }, repeaterName(r.repeater_id)),
         h(
           "div",
           { class: "small" },
@@ -226,7 +230,7 @@ async function start() {
 
   function renderList() {
     list.replaceChildren(
-      ...(reports.length ? reports.map(card) : [h("p", { class: "muted" }, status === "pending" ? "Nothing waiting for review." : `No ${status} reports.`)]),
+      ...(reports.length ? reports.map(card) : [h("p", { class: "muted" }, shown === "pending" ? "Nothing waiting for review." : `No ${shown} reports.`)]),
     );
     renderBulk();
   }
@@ -237,7 +241,7 @@ async function start() {
     for (const r of reports) {
       const q = qualityInfo(r.quality);
       const m = L.marker([r.lat, r.lon], {
-        title: `${q.label}, ${formatDateTime(r.submitted_at)}`,
+        title: `${repeaterName(r.repeater_id)}: ${q.label}, ${formatDateTime(r.submitted_at)}`,
         icon: L.divIcon({
           className: "",
           html: `<div class="marker-dot q${r.quality}" style="background:${BAND_COLOR[r.quality] ?? BAND_COLOR[0]}">${q.letter}</div>`,
@@ -254,9 +258,21 @@ async function start() {
     }
   }
 
+  let loadRequest = 0;
   async function load() {
+    const mine = ++loadRequest;
+    const wanted = status;
     errorBox.hidden = true;
-    const data = await api<{ reports: AdminReport[]; totals: Record<Status, number> }>(`/api/admin/reports?status=${status}`);
+    let data: { reports: AdminReport[]; totals: Record<Status, number> };
+    try {
+      data = await api(`/api/admin/reports?status=${wanted}`);
+    } catch (err) {
+      if (mine !== loadRequest) return;
+      status = shown; // the old list is still on the page
+      throw err;
+    }
+    if (mine !== loadRequest) return; // another tab was chosen while this one loaded
+    shown = wanted;
     reports = data.reports;
     totals = data.totals;
     for (const id of [...selected]) if (!reports.some((r) => r.id === id)) selected.delete(id);

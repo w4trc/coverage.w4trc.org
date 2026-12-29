@@ -34,6 +34,7 @@
           <select id="repeater-select"></select>
         </label>
       </div>
+      <p class="error switch-error" id="picker-error" role="alert" hidden></p>
 
       <div class="layout">
         <div class="map-wrap">
@@ -106,6 +107,12 @@
               <button class="btn-link" type="button" id="report-cancel">Cancel</button>
             </div>
 
+            <label class="field" id="report-repeater-row">
+              <span class="field-label">Repeater you are reporting on</span>
+              <select id="report-repeater"></select>
+            </label>
+            <p class="error" id="report-switch-error" role="alert" hidden></p>
+
             <fieldset>
               <legend>1. Where are you?</legend>
               <p class="loc-status" id="loc-status" role="status">Finding your location&hellip;</p>
@@ -116,7 +123,7 @@
             </fieldset>
 
             <fieldset>
-              <legend>2. How well do you hear the repeater?</legend>
+              <legend>2. How well do you hear <span id="report-freq">the repeater</span>?</legend>
               <div class="choices" id="quality-choices"></div>
             </fieldset>
 
@@ -145,8 +152,8 @@
             <p class="error" id="report-error" role="alert" hidden></p>
             <button class="btn btn-primary btn-block" type="submit" id="report-submit" disabled>Send report</button>
             <p class="muted small">
-              Your location is rounded to about 36 feet before it is saved. Reports appear after a club volunteer
-              reviews them.
+              After a club volunteer reviews your report, the public map shows it with your comment. The spot shown there
+              is rounded to about 360 feet. Reviewers see it to about 36 feet.
             </p>
           </form>
 

@@ -58,6 +58,8 @@ async function start() {
 
   const repeaters = list.repeaters;
   let current: Repeater | null = null;
+  let switching = false;
+  let switchRequest = 0;
 
   // ---------- Map ----------
   const START_ZOOM_BOOST = 1.5;
@@ -85,19 +87,53 @@ async function start() {
   const toggleHexes = $<HTMLInputElement>("toggle-hexes");
   const opacity = $<HTMLInputElement>("overlay-opacity");
 
-  const report = initReportFlow({ map, config, repeater: () => current, show });
+  const report = initReportFlow({ map, config, repeater: () => current, ready: () => !switching, show });
 
   // ---------- Repeater ----------
   function fact(dl: HTMLElement, label: string, value: string | null) {
     if (value) dl.append(h("dt", {}, label), h("dd", {}, value));
   }
 
-  async function selectRepeater(id: string) {
-    const { repeater, approved_reports } = await api<{ repeater: Repeater; approved_reports: number }>(
-      `/api/repeaters/${encodeURIComponent(id)}`,
-    );
+  const OVERLAY_STATUS = $("overlay-status").textContent;
+  const pickers = [$<HTMLSelectElement>("repeater-select"), $<HTMLSelectElement>("report-repeater")];
+  const switchErrors = [$("picker-error"), $("report-switch-error")];
+
+  /** Handles a choice in either picker. Only the latest choice counts. */
+  async function switchRepeater(id: string) {
+    const mine = ++switchRequest;
+    switching = true;
+    for (const p of pickers) p.value = id;
+    for (const e of switchErrors) e.hidden = true;
+    report.refresh();
+    try {
+      const data = await loadRepeater(id);
+      if (mine !== switchRequest) return;
+      showRepeater(data);
+      void drawHexes();
+      void drawDots();
+    } catch (err) {
+      if (mine !== switchRequest) return;
+      // Put the pickers back on the repeater the page still shows.
+      for (const p of pickers) p.value = current?.id ?? "";
+      for (const e of switchErrors) {
+        e.textContent = `Could not switch repeaters. ${err instanceof Error ? err.message : ""}`.trim();
+        e.hidden = false;
+      }
+    } finally {
+      if (mine === switchRequest) {
+        switching = false;
+        report.refresh();
+      }
+    }
+  }
+
+  type RepeaterDetail = { repeater: Repeater; approved_reports: number };
+  const loadRepeater = (id: string) => api<RepeaterDetail>(`/api/repeaters/${encodeURIComponent(id)}`);
+
+  function showRepeater({ repeater, approved_reports }: RepeaterDetail) {
     current = repeater;
     hexCache.clear();
+    $("report-freq").textContent = `${repeater.callsign} ${repeater.output_freq_mhz.toFixed(3)}`;
 
     $("stat-freq").textContent = `${repeater.output_freq_mhz.toFixed(3)} MHz`;
     $("stat-reports").textContent = approved_reports.toLocaleString();
@@ -146,6 +182,7 @@ async function start() {
     $("opacity-row").hidden = !ov;
     toggleOverlay.disabled = !ov;
     if (ov) {
+      $("overlay-status").textContent = OVERLAY_STATUS;
       overlayLayer = L.imageOverlay(ov.url, ov.bounds, {
         pane: "prediction",
         opacity: Number(opacity.value) / 100,
@@ -161,14 +198,14 @@ async function start() {
         `${ov.notes ?? assumptions.join(", ") + "."} Last updated ${formatDate(ov.updated_at)}.`;
       // Start one level closer than the whole prediction, centred on the repeater.
       const fitZoom = map.getBoundsZoom(ov.bounds, false, L.point(20, 20));
-      map.setView([repeater.lat, repeater.lon], Math.min(fitZoom + START_ZOOM_BOOST, map.getMaxZoom()));
+      if (!report.isActive()) map.setView([repeater.lat, repeater.lon], Math.min(fitZoom + START_ZOOM_BOOST, map.getMaxZoom()));
     } else {
       $("overlay-status").textContent = "The predicted coverage for this repeater has not been published yet.";
       $("overlay-meta").textContent = "";
-      map.setView([repeater.lat, repeater.lon], 11);
+      if (!report.isActive()) map.setView([repeater.lat, repeater.lon], 11);
     }
-    show("main");
-    await drawHexes();
+    // A report being filled in stays open, with the map where it was.
+    if (!report.isActive()) show("main");
   }
 
   // Keep a copy of the overlay pixels so a tap can be answered in words, not just colour.
@@ -233,21 +270,22 @@ async function start() {
   opacity.addEventListener("input", () => overlayLayer?.setOpacity(Number(opacity.value) / 100));
 
   // ---------- Hexagons ----------
-  const hexCache = new Map<number, { at: number; hexes: Hex[] }>();
+  const hexCache = new Map<string, { at: number; hexes: Hex[] }>();
   let hexRequest = 0;
 
   async function drawHexes() {
+    const mine = ++hexRequest;
     hexLayer.clearLayers();
     if (!current || !toggleHexes.checked) return;
     const res = h3ResForZoom(map.getZoom());
-    const mine = ++hexRequest;
-    let entry = hexCache.get(res);
+    const key = `${current.id}/${res}`;
+    let entry = hexCache.get(key);
     if (!entry || Date.now() - entry.at > 60_000) {
       const data = await api<{ hexes: Hex[] }>(`/api/repeaters/${encodeURIComponent(current.id)}/hexes?res=${res}`);
       entry = { at: Date.now(), hexes: data.hexes };
-      hexCache.set(res, entry);
+      hexCache.set(key, entry);
     }
-    if (mine !== hexRequest) return; // a newer zoom level won the race
+    if (mine !== hexRequest) return; // a newer zoom level or repeater won the race
     hexLayer.clearLayers();
 
     // Size the letters to the hexagons, which are only a few pixels wide when zoomed out.
@@ -359,10 +397,10 @@ async function start() {
   // ---------- Individual reports at high zoom ----------
   let dotRequest = 0;
   async function drawDots() {
+    const mine = ++dotRequest;
     dotLayer.clearLayers();
     if (!current || !toggleHexes.checked || map.getZoom() < config.reports_min_zoom) return;
     const b = map.getBounds();
-    const mine = ++dotRequest;
     try {
       const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((n) => n.toFixed(5)).join(",");
       const { reports } = await api<{ reports: PublicReport[] }>(
@@ -401,11 +439,13 @@ async function start() {
   map.on("moveend", () => void drawDots());
 
   // ---------- Repeater picker (only when there is a choice) ----------
-  const select = $<HTMLSelectElement>("repeater-select");
+  $("report-repeater-row").hidden = repeaters.length < 2;
   if (repeaters.length > 1) {
-    for (const r of repeaters) select.append(h("option", { value: r.id }, `${r.callsign} ${r.output_freq_mhz.toFixed(3)} ${r.name}`));
+    for (const p of pickers) {
+      for (const r of repeaters) p.append(h("option", { value: r.id }, `${r.callsign} ${r.output_freq_mhz.toFixed(3)} ${r.name}`));
+      p.addEventListener("change", () => void switchRepeater(p.value));
+    }
     $("repeater-picker").hidden = false;
-    select.addEventListener("change", () => void selectRepeater(select.value));
   }
 
   const wanted = params.get("repeater");
@@ -417,8 +457,9 @@ async function start() {
     $("fab-report").hidden = true;
     return;
   }
-  select.value = first.id;
-  await selectRepeater(first.id);
+  for (const p of pickers) p.value = first.id;
+  showRepeater(await loadRepeater(first.id));
+  await drawHexes();
 }
 
 /** Loaded only when the server reports a DSN, so the Sentry bundle is never fetched otherwise. */

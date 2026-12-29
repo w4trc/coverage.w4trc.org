@@ -25,6 +25,8 @@ type Deps = {
   map: L.Map;
   config: AppConfig;
   repeater: () => Repeater | null;
+  /** False while another repeater is loading, when a report could go to the wrong one. */
+  ready: () => boolean;
   /** Switch the side panel. */
   show: (view: "main" | "report" | "thanks") => void;
 };
@@ -54,7 +56,7 @@ function loadTurnstile(): Promise<void> {
   return turnstileLoading;
 }
 
-export function initReportFlow({ map, config, repeater, show }: Deps) {
+export function initReportFlow({ map, config, repeater, ready, show }: Deps) {
   const form = $<HTMLFormElement>("view-report");
   const locStatus = $("loc-status");
   const submit = $<HTMLButtonElement>("report-submit");
@@ -70,6 +72,8 @@ export function initReportFlow({ map, config, repeater, show }: Deps) {
   let token: string | null = null;
   let widgetId: string | null = null;
   let sending = false;
+  // Goes up when a pin is placed by hand, so a location that arrives later cannot move it.
+  let locateId = 0;
 
   // --- Build the choice controls ---
   const qualityBox = $("quality-choices");
@@ -107,7 +111,7 @@ export function initReportFlow({ map, config, repeater, show }: Deps) {
   const picked = (name: string) => form.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)?.value ?? null;
 
   function refresh() {
-    submit.disabled = sending || !pin || picked("quality") === null || !token;
+    submit.disabled = sending || !ready() || !pin || picked("quality") === null || !token;
     submit.textContent = sending ? "Sending…" : "Send report";
   }
   form.addEventListener("change", refresh);
@@ -124,6 +128,7 @@ export function initReportFlow({ map, config, repeater, show }: Deps) {
       locStatus.textContent = `That spot is more than ${config.max_distance_mi} miles from the repeater. Tap the map closer in.`;
       return;
     }
+    if (source === "map") locateId++;
     if (!pin) {
       pin = L.marker(latlng, {
         draggable: true,
@@ -132,6 +137,7 @@ export function initReportFlow({ map, config, repeater, show }: Deps) {
         icon: L.divIcon({ className: "", html: '<div class="pin-marker"></div>', iconSize: [26, 26], iconAnchor: [13, 30] }),
         zIndexOffset: 1000,
       }).addTo(map);
+      pin.on("dragstart", () => locateId++);
       pin.on("dragend", () => pin && setPin(pin.getLatLng(), "map"));
     } else {
       pin.setLatLng(latlng);
@@ -152,12 +158,13 @@ export function initReportFlow({ map, config, repeater, show }: Deps) {
       return;
     }
     locStatus.textContent = "Finding your location…";
+    const mine = ++locateId;
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        if (active) setPin(L.latLng(pos.coords.latitude, pos.coords.longitude), "gps");
+        if (active && mine === locateId) setPin(L.latLng(pos.coords.latitude, pos.coords.longitude), "gps");
       },
       () => {
-        if (!active || pin) return;
+        if (!active || pin || mine !== locateId) return;
         locStatus.textContent = "Could not get your location. Tap the map to place the pin.";
         hint.hidden = false;
       },
@@ -216,6 +223,7 @@ export function initReportFlow({ map, config, repeater, show }: Deps) {
 
   function close(view: "main" | "thanks" = "main") {
     active = false;
+    locateId++;
     document.body.classList.remove("reporting");
     hint.hidden = true;
     if (pin) {
@@ -238,7 +246,7 @@ export function initReportFlow({ map, config, repeater, show }: Deps) {
     e.preventDefault();
     const rep = repeater();
     const quality = picked("quality");
-    if (!rep || !pin || quality === null || !token || sending) return;
+    if (!rep || !ready() || !pin || quality === null || !token || sending) return;
 
     const setup = {
       radio_type: picked("radio_type") ?? "handheld",
@@ -277,5 +285,5 @@ export function initReportFlow({ map, config, repeater, show }: Deps) {
     }
   });
 
-  return { isActive: () => active };
+  return { isActive: () => active, refresh };
 }
