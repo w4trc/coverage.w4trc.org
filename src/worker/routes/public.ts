@@ -2,10 +2,10 @@ import { Hono } from "hono";
 import { REPORTS_MIN_ZOOM } from "../../shared/constants";
 import { cachedHexes, cellsFor, inBbox, isH3Res, resolutionOf } from "../lib/hexes";
 import { getActiveRepeater, publicRepeater, type RepeaterRow } from "../lib/repeaters";
-import { publicReports } from "../lib/reports";
+import { insertReport, publicReports } from "../lib/reports";
 import { ReportInput, zodMessage } from "../lib/schemas";
 import { verifyTurnstile } from "../lib/turnstile";
-import { distanceMiles, hashIp, intVar, log, parseBbox, round4, ulid, type AppEnv } from "../lib/util";
+import { distanceMiles, hashIp, intVar, log, networkOf, parseBbox, round4, ulid, type AppEnv } from "../lib/util";
 
 export const publicApi = new Hono<AppEnv>();
 
@@ -168,49 +168,35 @@ publicApi.post("/repeaters/:id/reports", async (c) => {
     return c.json({ error: "Reports are temporarily unavailable." }, 503);
   }
   const now = new Date();
-  const ipHash = await hashIp(c.env.IP_HASH_SECRET, ip ?? "unknown", now);
+  const ipHash = await hashIp(c.env.IP_HASH_SECRET, ip ? networkOf(ip) : "unknown", now);
   const cells = cellsFor(lat, lon);
 
-  const hourAgo = new Date(now.getTime() - 3600_000).toISOString();
-  const tenMinAgo = new Date(now.getTime() - 600_000).toISOString();
-  const [rate, dup] = await c.env.DB.batch<{ n: number }>([
-    c.env.DB.prepare("SELECT COUNT(*) AS n FROM reports WHERE ip_hash = ? AND submitted_at > ?").bind(ipHash, hourAgo),
-    c.env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM reports WHERE ip_hash = ? AND repeater_id = ? AND h3_r8 = ? AND submitted_at > ?",
-    ).bind(ipHash, repeater.id, cells.h3_r8, tenMinAgo),
-  ]);
-  if ((rate?.results[0]?.n ?? 0) >= intVar(c.env.REPORT_RATE_LIMIT_PER_HOUR, 10)) {
-    return c.json({ error: "Too many reports from this connection. Please try again later." }, 429);
-  }
-  if ((dup?.results[0]?.n ?? 0) > 0) {
-    return c.json({ error: "You already reported from this spot a few minutes ago." }, 409);
-  }
-
   const id = ulid(now.getTime());
-  await c.env.DB.prepare(
-    `INSERT INTO reports
-       (id, repeater_id, lat, lon, h3_r8, h3_r7, h3_r6, quality, radio_type, antenna_type,
-        location_context, comment, callsign, status, submitted_at, ip_hash)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
-  )
-    .bind(
+  const outcome = await insertReport(
+    c.env.DB,
+    {
       id,
-      repeater.id,
+      repeater_id: repeater.id,
       lat,
       lon,
-      cells.h3_r8,
-      cells.h3_r7,
-      cells.h3_r6,
-      input.quality,
-      input.radio_type,
-      input.antenna_type,
-      input.location_context,
-      input.comment,
-      input.callsign,
-      now.toISOString(),
-      ipHash,
-    )
-    .run();
+      ...cells,
+      quality: input.quality,
+      radio_type: input.radio_type,
+      antenna_type: input.antenna_type,
+      location_context: input.location_context,
+      comment: input.comment,
+      callsign: input.callsign,
+      submitted_at: now.toISOString(),
+      ip_hash: ipHash,
+    },
+    intVar(c.env.REPORT_RATE_LIMIT_PER_HOUR, 10),
+  );
+  if (outcome === "limited") {
+    return c.json({ error: "Too many reports from this connection. Please try again later." }, 429);
+  }
+  if (outcome === "duplicate") {
+    return c.json({ error: "You already reported from this spot a few minutes ago." }, 409);
+  }
 
   log("info", "report submitted", { report_id: id, repeater_id: repeater.id, quality: input.quality });
   if (c.env.NOTIFY_WEBHOOK_URL) c.executionCtx.waitUntil(notifyPending(c.env, repeater, origin));

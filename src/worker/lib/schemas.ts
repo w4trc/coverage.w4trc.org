@@ -79,5 +79,6 @@ export const RepeaterCreate = z.object({
 export const RepeaterUpdate = z.object(repeaterFields);
 
 export function zodMessage(err: z.ZodError): string {
-  return err.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ");
+  // Messages written here ("custom") already say what they are about.
+  return err.issues.map((i) => (i.path.length && i.code !== "custom" ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ");
 }

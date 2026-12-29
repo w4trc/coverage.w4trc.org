@@ -9,7 +9,7 @@ import {
   RADIO_TYPES,
 } from "../../src/shared/constants";
 import { ApiError, sendJson, type AppConfig, type Repeater } from "./api";
-import { $, h, storageGet, storageSet } from "./dom";
+import { $, h, isNarrow, storageGet, storageSet } from "./dom";
 
 declare global {
   interface Window {
@@ -29,6 +29,8 @@ type Deps = {
   ready: () => boolean;
   /** Switch the side panel. */
   show: (view: "main" | "report" | "thanks") => void;
+  /** Bring the map into view on a phone, where it sits above the panel. */
+  showMap: () => void;
 };
 
 const PREFS_KEY = "coverage.setup.v1";
@@ -56,7 +58,7 @@ function loadTurnstile(): Promise<void> {
   return turnstileLoading;
 }
 
-export function initReportFlow({ map, config, repeater, ready, show }: Deps) {
+export function initReportFlow({ map, config, repeater, ready, show, showMap }: Deps) {
   const form = $<HTMLFormElement>("view-report");
   const locStatus = $("loc-status");
   const submit = $<HTMLButtonElement>("report-submit");
@@ -69,6 +71,7 @@ export function initReportFlow({ map, config, repeater, ready, show }: Deps) {
 
   let active = false;
   let pin: L.Marker | null = null;
+  let pinAt: L.LatLng | null = null; // where the pin last stood within range
   let token: string | null = null;
   let widgetId: string | null = null;
   let sending = false;
@@ -112,6 +115,13 @@ export function initReportFlow({ map, config, repeater, ready, show }: Deps) {
 
   function refresh() {
     submit.disabled = sending || !ready() || !pin || picked("quality") === null || !token;
+    const missing = [
+      pin ? null : "your location",
+      picked("quality") === null ? "a signal level" : null,
+      token ? null : "the verification check",
+    ].filter((m) => m !== null);
+    const text = sending || !missing.length ? "" : `Still needed: ${missing.join(", ")}.`;
+    if ($("report-missing").textContent !== text) $("report-missing").textContent = text;
     submit.textContent = sending ? "Sending…" : "Send report";
   }
   form.addEventListener("change", refresh);
@@ -125,10 +135,12 @@ export function initReportFlow({ map, config, repeater, ready, show }: Deps) {
   function setPin(latlng: L.LatLng, source: "gps" | "map") {
     const rep = repeater();
     if (rep && miles(latlng, rep.lat, rep.lon) > config.max_distance_mi) {
-      locStatus.textContent = `That spot is more than ${config.max_distance_mi} miles from the repeater. Tap the map closer in.`;
+      locStatus.textContent = `That spot is more than ${config.max_distance_mi} miles from the repeater. ${pin ? "Your pin has not moved." : "Tap the map closer in."}`;
+      if (pin && pinAt) pin.setLatLng(pinAt); // undo a drag
       return;
     }
     if (source === "map") locateId++;
+    pinAt = latlng;
     if (!pin) {
       pin = L.marker(latlng, {
         draggable: true,
@@ -164,7 +176,11 @@ export function initReportFlow({ map, config, repeater, ready, show }: Deps) {
         if (active && mine === locateId) setPin(L.latLng(pos.coords.latitude, pos.coords.longitude), "gps");
       },
       () => {
-        if (!active || pin || mine !== locateId) return;
+        if (!active || mine !== locateId) return;
+        if (pin) {
+          locStatus.textContent = "Could not get your location. Your pin has not moved.";
+          return;
+        }
         locStatus.textContent = "Could not get your location. Tap the map to place the pin.";
         hint.hidden = false;
       },
@@ -172,6 +188,7 @@ export function initReportFlow({ map, config, repeater, ready, show }: Deps) {
     );
   }
   $("loc-gps").addEventListener("click", locate);
+  $("loc-center").addEventListener("click", () => setPin(map.getCenter(), "map"));
 
   map.on("click", (e) => {
     if (active) setPin(e.latlng, "map");
@@ -216,6 +233,9 @@ export function initReportFlow({ map, config, repeater, ready, show }: Deps) {
     document.body.classList.add("reporting");
     errorBox.hidden = true;
     show("report");
+    $("report-title").focus({ preventScroll: true });
+    // The form replaces a longer panel, so bring its top into view.
+    if (isNarrow() || form.getBoundingClientRect().top < 0) form.scrollIntoView({ behavior: "smooth", block: "start" });
     if (!pin) locate();
     void mountTurnstile();
     refresh();
@@ -234,12 +254,19 @@ export function initReportFlow({ map, config, repeater, ready, show }: Deps) {
   }
 
   $("btn-report").addEventListener("click", open);
-  $("fab-report").addEventListener("click", () => {
-    open();
-    form.scrollIntoView({ behavior: "smooth", block: "start" });
+  $("fab-report").addEventListener("click", open);
+  function backToMap() {
+    $("btn-report").focus({ preventScroll: true });
+    showMap();
+  }
+  $("report-cancel").addEventListener("click", () => {
+    close();
+    backToMap();
   });
-  $("report-cancel").addEventListener("click", () => close());
-  $("thanks-done").addEventListener("click", () => show("main"));
+  $("thanks-done").addEventListener("click", () => {
+    show("main");
+    backToMap();
+  });
   $("thanks-again").addEventListener("click", open);
 
   form.addEventListener("submit", async (e) => {
@@ -274,6 +301,7 @@ export function initReportFlow({ map, config, repeater, ready, show }: Deps) {
       comment.value = "";
       form.querySelectorAll<HTMLInputElement>('input[name="quality"]').forEach((i) => (i.checked = false));
       close("thanks");
+      $("thanks-title").focus();
     } catch (err) {
       fail(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
     } finally {

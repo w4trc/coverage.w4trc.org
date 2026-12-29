@@ -54,7 +54,7 @@ adminApi.get("/me", (c) => c.json({ email: c.get("adminEmail") }));
 adminApi.get("/reports", async (c) => {
   const status = c.req.query("status") ?? "pending";
   if (!["pending", "approved", "rejected"].includes(status)) return c.json({ error: "Bad status" }, 400);
-  const limit = Math.min(Math.max(Number(c.req.query("limit") ?? "200") || 200, 1), 500);
+  const limit = Math.min(Math.max(Math.floor(Number(c.req.query("limit") ?? "200")) || 200, 1), 500);
 
   const where = ["status = ?"];
   const args: (string | number)[] = [status];
@@ -154,7 +154,7 @@ adminApi.post("/reports/bulk", async (c) => {
 });
 
 adminApi.get("/log", async (c) => {
-  const limit = Math.min(Math.max(Number(c.req.query("limit") ?? "100") || 100, 1), 500);
+  const limit = Math.min(Math.max(Math.floor(Number(c.req.query("limit") ?? "100")) || 100, 1), 500);
   const { results } = await c.env.DB.prepare("SELECT * FROM admin_log ORDER BY id DESC LIMIT ?").bind(limit).all();
   return c.json({ log: results });
 });

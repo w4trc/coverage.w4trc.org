@@ -10,7 +10,7 @@
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
-    <div class="app">
+    <main class="app">
       <header class="page-head">
         <a class="back-link" href="https://w4trc.org/repeaters">&larr; Repeater info on w4trc.org</a>
         <h1>Repeater Coverage Map</h1>
@@ -38,7 +38,7 @@
 
       <div class="layout">
         <div class="map-wrap">
-          <div id="map" role="application" aria-label="Coverage map"></div>
+          <div id="map" role="application" aria-label="Coverage map. Arrow keys move it, plus and minus zoom."></div>
           <p class="map-hint" id="map-hint" hidden>Tap the map to place your pin</p>
           <button class="btn btn-primary map-fab" id="fab-report" type="button">Add a report</button>
         </div>
@@ -90,6 +90,11 @@
                 <li><span class="swatch hex sw-none">N</span><b>No signal</b><span>Could not reach it</span></li>
               </ul>
               <p class="muted small" id="hex-empty" hidden>No approved reports yet. Yours could be the first.</p>
+              <p class="error" id="hex-error" role="alert" hidden></p>
+              <details id="area-details">
+                <summary>List the areas with reports</summary>
+                <ul class="areas" id="area-list"></ul>
+              </details>
             </section>
 
             <button class="btn btn-primary btn-block" id="btn-report" type="button">Add a report</button>
@@ -103,7 +108,7 @@
           <!-- Report form -->
           <form id="view-report" class="card" hidden novalidate>
             <div class="card-head">
-              <h2>Add a report</h2>
+              <h2 id="report-title" tabindex="-1">Add a report</h2>
               <button class="btn-link" type="button" id="report-cancel">Cancel</button>
             </div>
 
@@ -118,6 +123,7 @@
               <p class="loc-status" id="loc-status" role="status">Finding your location&hellip;</p>
               <div class="row">
                 <button class="btn btn-outline" type="button" id="loc-gps">Use my location</button>
+                <button class="btn btn-outline" type="button" id="loc-center">Use the map center</button>
                 <span class="muted small">or tap the map to place the pin</span>
               </div>
             </fieldset>
@@ -150,6 +156,7 @@
 
             <div id="turnstile-box" class="turnstile-box"></div>
             <p class="error" id="report-error" role="alert" hidden></p>
+            <p class="muted small" id="report-missing" role="status"></p>
             <button class="btn btn-primary btn-block" type="submit" id="report-submit" disabled>Send report</button>
             <p class="muted small">
               After a club volunteer reviews your report, the public map shows it with your comment. The spot shown there
@@ -159,7 +166,7 @@
 
           <!-- Confirmation -->
           <div id="view-thanks" class="card" hidden>
-            <h2>Thanks!</h2>
+            <h2 id="thanks-title" tabindex="-1">Thanks!</h2>
             <p>Your report will appear after review.</p>
             <div class="row">
               <button class="btn btn-primary" type="button" id="thanks-done">Back to the map</button>
@@ -170,7 +177,7 @@
           <!-- Hexagon detail -->
           <div id="view-cell" class="card" hidden>
             <div class="card-head">
-              <h2>Reports in this area</h2>
+              <h2 id="cell-title" tabindex="-1">Reports in this area</h2>
               <button class="btn-link" type="button" id="cell-close">Close</button>
             </div>
             <div id="cell-body"></div>
@@ -182,6 +189,6 @@
         <a id="fullscreen-link" href="/" target="_blank" rel="noopener" hidden>Open full screen</a>
         <span id="foot-error" role="alert"></span>
       </p>
-    </div>
+    </main>
   </body>
 </html>

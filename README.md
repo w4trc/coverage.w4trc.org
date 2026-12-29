@@ -117,6 +117,6 @@ is 2 and UHF #2 is 3. A link can open a given repeater with `?repeater=w4trc-uhf
 
 ## Privacy
 
-Raw IP addresses are never stored: only a keyed hash whose salt changes daily, used for rate
-limiting and spotting batches. Coordinates are rounded to 4 decimals (about 36 ft) before they
+Raw IP addresses are never stored: only a keyed hash whose salt changes daily (of the /64 network for IPv6),
+used for rate limiting and spotting batches. Coordinates are rounded to 4 decimals (about 36 ft) before they
 are saved, and to 3 decimals (about 360 ft) on the public map and API. Only officers see the closer figure. Reports stay hidden until an admin approves them.

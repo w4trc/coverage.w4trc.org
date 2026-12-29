@@ -48,6 +48,21 @@ export function round4(n: number): number {
 }
 
 /**
+ * The part of an address that identifies one connection. A home on IPv6 has a whole /64
+ * of addresses to pick from, so only that prefix counts. IPv4 is used as is.
+ */
+export function networkOf(ip: string): string {
+  if (!ip.includes(":")) return ip;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (mapped) return mapped[1]!;
+  const [head = "", tail] = ip.toLowerCase().split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
+
+/**
  * Salted hash of the client IP. The salt rotates daily (secret + UTC date), so
  * hashes cannot be correlated across days and the raw IP is never stored.
  */

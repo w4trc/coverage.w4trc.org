@@ -34,7 +34,7 @@
   border-radius: 999px;
   cursor: pointer;
 }
-.tab[aria-selected="true"] {
+.tab[aria-pressed="true"] {
   background: var(--primary);
   border-color: var(--primary);
   color: var(--on-primary);
@@ -98,7 +98,7 @@
   border-left: 3px solid var(--border);
 }
 .report textarea {
-  font-size: 0.92rem;
+  font-size: 1rem;
 }
 .sender {
   font-family: ui-monospace, Menlo, Consolas, monospace;
@@ -143,7 +143,8 @@
   font: 700 10px/1 var(--font-body);
   color: #fff;
 }
-.marker-dot.q2 {
+.marker-dot.q2,
+.marker-dot.q3 {
   color: #111;
 }
 @media (max-width: 900px) {
