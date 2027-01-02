@@ -386,4 +386,6 @@ async function start() {
   await load({ fit: true });
 }
 
+document.querySelector(".copyright-year")!.textContent = String(new Date().getFullYear());
+
 start().catch(showError);
