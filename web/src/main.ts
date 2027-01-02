@@ -563,6 +563,8 @@ if (embedded) {
   link.hidden = false;
 }
 
+document.querySelector(".copyright-year")!.textContent = String(new Date().getFullYear());
+
 start().catch((err: unknown) => {
   console.error(err);
   $("foot-error").textContent = "The map could not load. Please refresh the page.";

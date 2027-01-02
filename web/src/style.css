@@ -672,9 +672,15 @@ summary {
   }
 }
 
+.copyright {
+  margin-top: 1.5rem;
+  text-align: center;
+}
+
 /* Embedded in the club site: the host page supplies the heading, and the iframe is sized
    to the content, so heights must not depend on the viewport. */
-.embed .page-head {
+.embed .page-head,
+.embed .copyright {
   display: none;
 }
 .embed .app {
